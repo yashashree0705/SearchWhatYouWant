@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Contentstack Semantic Search</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #8ba3d5;
+        }
+        .loading-spinner {
+            border: 4px solid rgba(186, 175, 175, 0.1);
+            border-left-color: #10366c;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 flex flex-col items-center p-8">
+
+    <div class="bg-white-200 p-8">
+        <h1 class="text-4xl font-bold text-center text-gray-800 mb-6">Search The Way You Want</h1>
+        <!--Type a natural language query to find the most relevant content, even without exact keyword matches.-->
+        <p class="text-center text-gray-600 mb-8">Search anything and everything !!</p>
+
+        <!-- Search Input -->
+        <div class="flex flex-col md:flex-row items-center space-y-4 md:space-y-0 md:space-x-4 mb-4">
+            <input type="text" id="searchInput" placeholder="e.g., How do I start a healthy diet?"
+                   class="flex-grow w-full md:w-auto p-4 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:border-blue-500 transition-colors duration-200">
+            <button id="searchButton"
+                    class="w-full md:w-auto px-8 py-4 bg-blue-500 text-white font-semibold rounded-lg shadow-md hover:bg-blue-600 transition-colors duration-200">
+                Search
+            </button>
+        </div>
+
+        <!-- Filters (Simulated for this demo) -->
+        <div class="flex flex-col md:flex-row items-center space-y-4 md:space-y-0 md:space-x-4 mb-8">
+            <div class="flex-1 w-full">
+                <label for="contentTypeFilter" class="block text-sm font-medium text-gray-700 mb-1">Content Type</label>
+                <select id="contentTypeFilter" class="w-full p-2 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:border-blue-500 transition-colors duration-200">
+                    <option value="all">All</option>
+                    <option value="blog_post">Blog Posts</option>
+                    <option value="product">Products</option>
+                    <!-- More content types would be dynamically loaded from a backend -->
+                </select>
+            </div>
+            <div class="flex-1 w-full">
+                <label for="localeFilter" class="block text-sm font-medium text-gray-700 mb-1">Locale</label>
+                <select id="localeFilter" class="w-full p-2 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:border-blue-500 transition-colors duration-200">
+                    <option value="en-us">English (US)</option>
+                    <option value="fr-fr">French (France)</option>
+                    <!-- More locales would be dynamically loaded from a backend -->
+                </select>
+            </div>
+        </div>
+
+        <!-- Loading and Results Area -->
+        <div id="statusContainer" class="flex justify-center my-8">
+            <div id="loadingIndicator" class="hidden flex-col items-center">
+                <div class="loading-spinner mb-4"></div>
+                <p class="text-lg text-gray-600">Searching for results...</p>
+            </div>
+            <div id="resultsContainer" class="w-full">
+                <!-- Search results will be dynamically inserted here -->
+            </div>
+            <div id="errorContainer" class="hidden text-center p-6 bg-red-100 text-red-700 rounded-lg shadow-md w-full">
+                <p class="font-semibold text-lg mb-2">Error</p>
+                <p id="errorText" class="text-sm"></p>
+            </div>
+        </div>
+
+        <!-- How It Works Section -->
+        <hr class="my-10 border-t-2 border-gray-200">
+        <div class="p-6 bg-gray-50 rounded-lg shadow-inner">
+            <h2 class="text-xl font-bold text-gray-700 mb-4">How It Works</h2>
+            <p class="text-gray-600">
+                This app uses the Google Gemini API to perform a semantic search. Instead of looking for an exact match of your keywords, it analyzes the meaning and context of your query. For a real Contentstack Marketplace app, a backend would index your content and a powerful AI model would then search through that index to find the most relevant entries. This demonstration simulates that process, showing you the power of AI-driven search.
+            </p>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const searchInput = document.getElementById('searchInput');
+            const searchButton = document.getElementById('searchButton');
+            const loadingIndicator = document.getElementById('loadingIndicator');
+            const resultsContainer = document.getElementById('resultsContainer');
+            const errorContainer = document.getElementById('errorContainer');
+            const errorText = document.getElementById('errorText');
+            const contentTypeFilter = document.getElementById('contentTypeFilter');
+            const localeFilter = document.getElementById('localeFilter');
+
+            // =================================================================
+            // YOUR CONTENTSTACK CREDENTIALS
+            // =================================================================
+        const API_KEY = 'blta9e6b9d5a59cb5c5';
+        const DELIVERY_TOKEN = 'cs784b5d6ce6ec51ad8d8cf796';
+        const ENVIRONMENT = 'develop';
+        const CONTENT_TYPE_UID = 'blog_post'; // e.g., 'blog_post'
+
+            searchButton.addEventListener('click', performSemanticSearch);
+            searchInput.addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') {
+                    performSemanticSearch();
+                }
+            });
+
+            async function fetchContentstackData() {
+                const url = `https://eu-app.contentstack.com/v3/content_types/${CONTENT_TYPE_UID}/entries?environment=${ENVIRONMENT}`;
+                const headers = {
+                    'api_key': 'blta9e6b9d5a59cb5c5',
+                    'access_token': 'cs784b5d6ce6ec51ad8d8cf796',
+                };
+
+                try {
+                    const response = await fetch(url, { headers });
+                    if (!response.ok) {
+                        const errorData = await response.json().catch(() => ({}));
+                        throw new Error(errorData.error_message || `HTTP error! Status: ${response.status}`);
+                    }
+                    const data = await response.json();
+                    return data.entries;
+                } catch (error) {
+                    throw new Error(`Could not retrieve content. Please check your network connection and Contentstack credentials. Error: ${error.message}`);
+                }
+            }
+
+            async function performSemanticSearch() {
+                const query = searchInput.value.trim();
+                const contentType = contentTypeFilter.value;
+                const locale = localeFilter.value;
+                
+                if (!query) {
+                    showError('Please enter a search query.');
+                    return;
+                }
+
+                showLoading();
+                
+                try {
+                    // Fetch real data from Contentstack
+                    const contentCorpus = await fetchContentstackData();
+                    if (!contentCorpus || contentCorpus.length === 0) {
+                        showError('No entries found in your Contentstack stack. Check your CONTENT_TYPE_UID or that there is published content in this environment.');
+                        return;
+                    }
+
+                    // The prompt is crafted to ask the LLM to perform a semantic search on the provided content.
+                    const systemPrompt = "You are a content search engine. A user will provide a natural language query and a JSON array of content entries. Your task is to perform a semantic search on this content, returning the most relevant entries. Rank the results based on how closely they match the user's intent, not just keywords. Provide a concise summary for each result. The output must be a JSON array of objects, each containing 'title', 'summary', and 'relevance_score' (1-100). If no relevant results are found, return an empty array.";
+                    
+                    const userQuery = `Find the most relevant entries for the following query: "${query}" from this content: ${JSON.stringify(contentCorpus)}. Also consider content type: "${contentType}" and locale: "${locale}" in your relevance ranking.`;
+                    
+                    const apiKey = "AIzaSyD0HbwR0HNpOfEy_3SgaUXHnZ0J-a__5HU";
+                    const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+
+                    const payload = {
+                        contents: [{ parts: [{ text: userQuery }] }],
+                        generationConfig: {
+                            responseMimeType: "application/json",
+                            responseSchema: {
+                                type: "ARRAY",
+                                items: {
+                                    type: "OBJECT",
+                                    properties: {
+                                        "title": { "type": "STRING" },
+                                        "summary": { "type": "STRING" },
+                                        "relevance_score": { "type": "NUMBER" }
+                                    }
+                                }
+                            }
+                        },
+                        systemInstruction: {
+                            parts: [{ text: systemPrompt }]
+                        },
+                    };
+
+                    const response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (!response.ok) {
+                        const errorData = await response.json().catch(() => ({}));
+                        throw new Error(errorData.error?.message || `API error! Status: ${response.status}`);
+                    }
+                    
+                    const result = await response.json().catch(() => {
+                        throw new Error("Invalid or empty JSON response from API.");
+                    });
+                    
+                    const jsonResponse = result.candidates?.[0]?.content?.parts?.[0]?.text;
+
+                    if (!jsonResponse) {
+                        showError('No results found for your query. Try a different search.');
+                        return;
+                    }
+                    
+                    let results = JSON.parse(jsonResponse);
+                    
+                    // Sort results by relevance score in descending order
+                    results.sort((a, b) => b.relevance_score - a.relevance_score);
+
+                    if (results.length > 0) {
+                        displayResults(results);
+                    } else {
+                        showError('No relevant entries found for your query.');
+                    }
+
+                } catch (error) {
+                    console.error('Semantic search failed:', error);
+                    showError(`The AI is busy right now, please try again shortly. Error: ${error.message}.`);
+                } finally {
+                    loadingIndicator.classList.add('hidden');
+                }
+            }
+
+            function showLoading() {
+                resultsContainer.innerHTML = '';
+                errorContainer.classList.add('hidden');
+                loadingIndicator.classList.remove('hidden');
+            }
+
+            function displayResults(results) {
+                loadingIndicator.classList.add('hidden');
+                resultsContainer.innerHTML = '';
+                
+                results.forEach(result => {
+                    const card = document.createElement('div');
+                    card.classList.add('bg-white', 'p-6', 'rounded-xl', 'shadow-md', 'border', 'border-gray-200', 'mb-4');
+                    
+                    card.innerHTML = `
+                        <h2 class="text-2xl font-semibold text-gray-800 mb-2">${result.title}</h2>
+                        <p class="text-gray-600 mb-4">${result.summary}</p>
+                        <span class="text-sm font-medium text-gray-500">Relevance Score: ${result.relevance_score}%</span>
+                    `;
+
+                    resultsContainer.appendChild(card);
+                });
+            }
+            
+            function showError(message) {
+                loadingIndicator.classList.add('hidden');
+                errorContainer.classList.remove('hidden');
+                errorText.innerHTML = message;
+            }
+
+            
+        });
+        
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+        
+    </script>
+
+</body>
+</html>
